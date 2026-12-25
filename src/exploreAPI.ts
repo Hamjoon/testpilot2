@@ -4,6 +4,7 @@ import { addHook } from "pirates";
 import * as espree from "espree";
 import * as estraverse from "estraverse";
 import { performance } from "perf_hooks";
+import { types } from "util";
 
 function extend(accessPath: string, component: string) {
   if (component === "default" && !accessPath.includes(".")) {
@@ -302,7 +303,25 @@ function exploreExports(
           continue;
         }
 
-        explore(extend(accessPath, prop), value[prop]);
+        // reading a property can run a getter: one that throws (an accessor of a
+        // prototype read without an instance, say) has no value to explore, and a
+        // promise it returns may be rejected, which must not end the exploration
+        let propValue: any;
+        try {
+          propValue = value[prop];
+        } catch (e) {
+          continue;
+        }
+        if (types.isPromise(propValue)) {
+          // not through the promise's own properties, which the package may have
+          // replaced, and for a promise of any realm
+          try {
+            Promise.prototype.then.call(propValue, undefined, () => {});
+          } catch (e) {
+            // a rejection that cannot be observed is left to the runtime
+          }
+        }
+        explore(extend(accessPath, prop), propValue);
       }
     }
   }

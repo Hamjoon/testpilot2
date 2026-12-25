@@ -156,3 +156,20 @@ describe("test snippet trimming to max length", () => {
     );
   });
 });
+
+describe("unit test getDocSnippets", () => {
+  it("should split a code block at a redeclared variable when the example before it has no comment or blank line", () => {
+    const snippets = docSnippetMiner.getDocSnippets(
+      `${__dirname}/input/redeclared-variable`,
+      "all",
+      ["one", "two"],
+      20
+    );
+    expect(snippets.get("one")).to.deep.equal([
+      'const lib = require("lib");\nconst result = lib.one(1);',
+    ]);
+    expect(snippets.get("two")).to.deep.equal([
+      'const lib = require("lib");\nconst result = lib.two(2);\nconsole.log(result);',
+    ]);
+  });
+});

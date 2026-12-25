@@ -308,13 +308,14 @@ function stripFencing(snippet: string): string {
  */
 function removeTrailingComments(snippet: string) {
   let lines = snippet.split("\n");
-  while (true) {
+  while (lines.length > 0) {
     let line = lines.pop() as string;
-    if (line.startsWith("//") || line?.length === 0) {
-      break;
+    if (line.startsWith("//") || line.length === 0) {
+      return lines.join("\n");
     }
   }
-  return lines.join("\n");
+  // no comment or blank line to cut the snippet at
+  return snippet;
 }
 
 /**

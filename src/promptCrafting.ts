@@ -105,7 +105,9 @@ export class Prompt {
     }
 
     this.suiteHeader = `describe('test ${sanitizedPackageName}', function() {\n`;
-    this.testHeader = `    it('test ${fun.accessPath}', function(done) {\n`;
+    // an access path can hold quotes (pkg.rules['no-x'].create), and the title is a single-quoted string
+    const title = fun.accessPath.replace(/[\\']/g, "\\$&");
+    this.testHeader = `    it('test ${title}', function(done) {\n`;
 
     if (options.includeDocComment) {
       this.docComment = trimAndCombineDocComment(

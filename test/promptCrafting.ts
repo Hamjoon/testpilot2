@@ -1,5 +1,6 @@
 import { expect } from "chai";
 import dedent from "dedent";
+import * as path from "path";
 import { APIFunction } from "../src/exploreAPI";
 import {
   Prompt,
@@ -488,5 +489,40 @@ describe("test completion of tests", () => {
             })
         `;
     expect(prompt.completeTest(body)).to.equal(expectedTest);
+  });
+});
+
+describe("test Prompt for an access path with quotes", () => {
+  const fun = new APIFunction(
+    "tiny.rules['no-x'].create",
+    {
+      type: "function",
+      signature: "(context)",
+      isAsync: false,
+      isConstructor: false,
+      implementation: "",
+    },
+    "tiny"
+  );
+  const header =
+    "    it('test tiny.rules[\\'no-x\\'].create', function(done) {";
+
+  it("should escape the quotes in the test title of the prompt", () => {
+    const prompt = new Prompt(fun, [], {
+      ...defaultPromptOptions(),
+      templateFileName: path.join(
+        __dirname,
+        "../templates/template-singletest.hb"
+      ),
+    });
+    expect(prompt.assemble().split("\n")).to.include(header);
+  });
+
+  it("should complete a test under that title", () => {
+    const prompt = new Prompt(fun, [], defaultPromptOptions());
+    const test = prompt.completeTest("assert.ok(true);\ndone();", false);
+    expect(test).to.be.a("string");
+    expect(test!.split("\n")).to.include(header);
+    expect(() => new Function(test!)).not.to.throw();
   });
 });

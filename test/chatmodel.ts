@@ -1,6 +1,14 @@
 import axios from "axios";
 import { expect } from "chai";
-import { ChatModel } from "../src/chatmodel";
+import { spawnSync } from "child_process";
+import * as fs from "fs";
+import * as os from "os";
+import * as path from "path";
+import {
+  ChatModel,
+  checkNrCompletions,
+  MAX_COMPLETIONS,
+} from "../src/chatmodel";
 import { NoRateLimiter } from "../src/promise-utils";
 
 describe("test ChatModel", () => {
@@ -9,8 +17,11 @@ describe("test ChatModel", () => {
   const saved = names.map((name) => process.env[name]);
   let requests: any[];
 
-  /** Answer the n-th request with the n-th reply; an Error is a failed request. */
-  function reply(...replies: (string | Error)[]) {
+  /**
+   * Answer the n-th request with the n-th reply: a completion, an Error for a
+   * failed request, or an object that is the response body as it is.
+   */
+  function reply(...replies: (string | Error | object)[]) {
     requests = [];
     (axios as any).post = async (_url: string, body: any) => {
       const next = replies[requests.length];
@@ -18,15 +29,22 @@ describe("test ChatModel", () => {
       if (next instanceof Error) {
         throw next;
       }
-      return {
-        status: 200,
-        data: { choices: [{ message: { content: next } }] },
-      };
+      const data =
+        typeof next === "string"
+          ? { choices: [{ message: { content: next } }] }
+          : next;
+      return { status: 200, data };
     };
   }
 
-  function model(nrCompletions?: number) {
-    return new ChatModel("m", 0, new NoRateLimiter(), {}, nrCompletions);
+  function model(nrCompletions?: number, nrAttempts: number = 0) {
+    return new ChatModel(
+      "m",
+      nrAttempts,
+      new NoRateLimiter(),
+      {},
+      nrCompletions
+    );
   }
 
   before(() => {
@@ -71,5 +89,106 @@ describe("test ChatModel", () => {
       new Set(["test 1", "test 3"])
     );
     expect(requests.length).to.equal(3);
+  });
+
+  it("should keep the completions of the other requests when a reply is malformed", async () => {
+    for (const malformed of [
+      { choices: [{ message: {} }] },
+      { choices: [{}] },
+      { choices: [{ message: { content: 7 } }] },
+      { choices: "none" },
+      {},
+    ]) {
+      reply("test 1", malformed, "test 3");
+      expect(await model(3).completions("prompt", 0)).to.deep.equal(
+        new Set(["test 1", "test 3"])
+      );
+      expect(requests.length).to.equal(3);
+    }
+  });
+
+  it("should still take a null completion as an empty one", async () => {
+    reply("test 1", { choices: [{ message: { content: null } }] });
+    expect(await model(2).completions("prompt", 0)).to.deep.equal(
+      new Set(["test 1", ""])
+    );
+  });
+
+  it("should make no more attempts for a request than it was given", async () => {
+    // five completions, three attempts each, and every attempt fails
+    reply(...Array(40).fill(new Error("no answer")));
+    expect(await model(5, 3).completions("prompt", 0)).to.deep.equal(new Set());
+    expect(requests.length).to.equal(15);
+
+    // the second attempt of the first request succeeds
+    reply(new Error("no answer"), "test 1", "test 2");
+    expect(await model(2, 3).completions("prompt", 0)).to.deep.equal(
+      new Set(["test 1", "test 2"])
+    );
+    expect(requests.length).to.equal(3);
+  });
+
+  it("should accept only a whole number of completions within the bound", () => {
+    for (const valid of [1, 5, MAX_COMPLETIONS]) {
+      expect(checkNrCompletions(valid)).to.equal(valid);
+    }
+    reply("test 1");
+    for (const invalid of [
+      Infinity,
+      NaN,
+      2.5,
+      0,
+      -1,
+      MAX_COMPLETIONS + 1,
+      Number.MAX_SAFE_INTEGER + 1,
+      [2, 3],
+      "2",
+      undefined,
+    ]) {
+      expect(() => checkNrCompletions(invalid)).to.throw(
+        "Invalid number of completions"
+      );
+      if (invalid !== undefined) {
+        // a model made without a number sends one request
+        expect(() => model(invalid as any)).to.throw(
+          "Invalid number of completions"
+        );
+      }
+    }
+    expect(requests.length).to.equal(0);
+  });
+
+  it("should stop the benchmark for an invalid --numCompletions before it does anything", function () {
+    const run = path.join(__dirname, "../benchmark/run.js");
+    if (!fs.existsSync(run)) {
+      this.skip(); // the benchmark is not built
+    }
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "num-completions-"));
+    try {
+      fs.writeFileSync(
+        path.join(dir, "package.json"),
+        JSON.stringify({ name: "none", version: "1.0.0", main: "index.js" })
+      );
+      fs.writeFileSync(path.join(dir, "index.js"), "exports.f = () => 1;\n");
+      for (const flags of [
+        ["--numCompletions=1e309"],
+        ["--numCompletions=2.5"],
+        ["--numCompletions=0"],
+        ["--numCompletions=2", "--numCompletions=3"],
+      ]) {
+        const out = path.join(dir, "out");
+        const result = spawnSync(
+          process.execPath,
+          [run, "--outputDir", out, "--package", dir, "--model", "m", ...flags],
+          { encoding: "utf8", timeout: 60000 }
+        );
+        expect(result.status).not.to.equal(0);
+        expect(result.stderr).to.include("Invalid number of completions");
+        expect(result.stdout).not.to.include("Using m at");
+        expect(fs.existsSync(out)).to.equal(false);
+      }
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

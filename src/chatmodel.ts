@@ -16,6 +16,30 @@ const defaultPostOptions = {
 };
 export type PostOptions = Partial<typeof defaultPostOptions>;
 
+/** The most completions that can be asked for per prompt: each one is a request. */
+export const MAX_COMPLETIONS = 100;
+
+/**
+ * Check a number of completions per prompt, which is the number of requests sent for it.
+ *
+ * @param value the value given, for example on the command line
+ * @returns the value if it is a whole number from 1 to MAX_COMPLETIONS
+ * @throws an error otherwise, for example for a fraction, Infinity or a repeated option (an array)
+ */
+export function checkNrCompletions(value: unknown): number {
+  if (
+    typeof value !== "number" ||
+    !Number.isSafeInteger(value) ||
+    value < 1 ||
+    value > MAX_COMPLETIONS
+  ) {
+    throw new Error(
+      `Invalid number of completions: ${value} (expected a whole number from 1 to ${MAX_COMPLETIONS})`
+    );
+  }
+  return value;
+}
+
 function getEnv(name: string): string {
   const value = process.env[name];
   if (!value) {
@@ -36,8 +60,10 @@ export class ChatModel implements ICompletionModel {
     private readonly model: string,
     private readonly nrAttempts: number,
     private readonly rateLimiter: IRateLimiter,
-    private readonly instanceOptions: PostOptions = {}
+    private readonly instanceOptions: PostOptions = {},
+    private readonly nrCompletions: number = 1
   ) {
+    checkNrCompletions(nrCompletions);
     this.apiEndpoint = getEnv("TESTPILOT_LLM_API_ENDPOINT");
     this.authHeaders = getEnv("TESTPILOT_LLM_AUTH_HEADERS");
 
@@ -118,9 +144,16 @@ export class ChatModel implements ICompletionModel {
       throw new Error(json.error);
     }
 
+    if (!Array.isArray(json.choices)) {
+      throw new Error("Response has no list of choices");
+    }
     const completions = new Set<string>();
     for (const choice of json.choices) {
-      const content = choice.message.content;
+      const content = choice?.message?.content;
+      if (content !== null && typeof content !== "string") {
+        // not a completion: reject the whole response rather than hand on a value that is no text
+        throw new Error("Response has a choice without message content");
+      }
       if (content === null) {
         // a null completion crashes completeTest; take the empty-completion path instead
         console.log(`Null completion (finish_reason=${choice.finish_reason})`);
@@ -133,7 +166,10 @@ export class ChatModel implements ICompletionModel {
   }
 
   /**
-   * Get completions from the LLM; issue a warning if it did not produce any
+   * Get completions from the LLM; issue a warning for a request that did not produce any
+   *
+   * A chat request brings back one completion, so the number of completions asked for
+   * is the number of requests sent, one after the other.
    *
    * @param prompt the prompt to use
    */
@@ -141,15 +177,16 @@ export class ChatModel implements ICompletionModel {
     prompt: string,
     temperature: number
   ): Promise<Set<string>> {
-    try {
-      let result = new Set<string>();
-      for (const completion of await this.query(prompt, { temperature })) {
-        result.add(completion);
+    let result = new Set<string>();
+    for (let i = 0; i < this.nrCompletions; i++) {
+      try {
+        for (const completion of await this.query(prompt, { temperature })) {
+          result.add(completion);
+        }
+      } catch (err: any) {
+        console.warn(`Failed to get completions: ${err.message}`);
       }
-      return result;
-    } catch (err: any) {
-      console.warn(`Failed to get completions: ${err.message}`);
-      return new Set<string>();
     }
+    return result;
   }
 }

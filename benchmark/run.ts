@@ -13,7 +13,7 @@ import {
   TestGenerator,
   TestValidator,
 } from "..";
-import { ChatModel } from "../src/chatmodel";
+import { ChatModel, checkNrCompletions } from "../src/chatmodel";
 import yargs, { parse } from "yargs";
 import { hideBin } from "yargs/helpers";
 import { PerformanceMeasurer } from "./performanceMeasurer";
@@ -179,6 +179,8 @@ if (require.main === module) {
         },
       });
     const argv = await parser.argv;
+    // before anything is explored or sent: this is the number of requests for each prompt
+    const numCompletions = checkNrCompletions(argv.numCompletions);
 
     var model: ICompletionModel;
     if (!argv.responses) {
@@ -202,9 +204,13 @@ if (require.main === module) {
         rateLimiter = new NoRateLimiter();
       }
 
-      model = new ChatModel(argv.model, argv.nrAttempts, rateLimiter, {
-        max_tokens: argv.maxTokens,
-      });
+      model = new ChatModel(
+        argv.model,
+        argv.nrAttempts,
+        rateLimiter,
+        { max_tokens: argv.maxTokens },
+        numCompletions
+      );
     } else {
       model = MockCompletionModel.fromFile(
         argv.responses,
@@ -314,7 +320,7 @@ if (require.main === module) {
       argv.snippets,
       numSnippets,
       argv.snippetLength,
-      argv.numCompletions
+      numCompletions
     );
     const validator = new MochaValidator(packageName, packagePath);
     try {

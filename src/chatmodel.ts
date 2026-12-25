@@ -147,6 +147,10 @@ export class ChatModel implements ICompletionModel {
     if (!Array.isArray(json.choices)) {
       throw new Error("Response has no list of choices");
     }
+    if (json.choices.length === 0) {
+      // an answer without a completion is a request that failed, not one that brought back nothing new
+      throw new Error("Response has an empty list of choices");
+    }
     const completions = new Set<string>();
     for (const choice of json.choices) {
       const content = choice?.message?.content;

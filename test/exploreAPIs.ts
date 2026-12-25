@@ -183,4 +183,36 @@ describe("test exploration of a package", () => {
       process.off("unhandledRejection", record);
     }
   });
+
+  it("should go on after a promise whose own properties are not those of a promise", () => {
+    const functions = explore(dedent`
+        const shadowed = Promise.resolve(1);
+        shadowed.catch = undefined;
+        Object.defineProperty(shadowed, "then", { get() { throw new Error("no then"); } });
+        Object.defineProperty(exports, "ready", { enumerable: true, get() { return shadowed; } });
+        exports.after = function () { return 1; };
+        `);
+    expect(functions).to.include("pkg.after");
+  });
+
+  it("should not be ended by a rejected promise of another realm", async () => {
+    const rejections: any[] = [];
+    const record = (reason: any) => rejections.push(reason);
+    process.on("unhandledRejection", record);
+    try {
+      const functions = explore(dedent`
+          const vm = require("vm");
+          exports.state = {
+            get closed() { return vm.runInNewContext("Promise.reject(new Error('not open'))"); },
+            check() { return 1; },
+          };
+          `);
+      expect(functions).to.include("pkg.state.check");
+      // give an unhandled rejection the time to be reported
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(rejections).to.deep.equal([]);
+    } finally {
+      process.off("unhandledRejection", record);
+    }
+  });
 });

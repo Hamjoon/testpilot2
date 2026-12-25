@@ -4,6 +4,7 @@ import { addHook } from "pirates";
 import * as espree from "espree";
 import * as estraverse from "estraverse";
 import { performance } from "perf_hooks";
+import { types } from "util";
 
 function extend(accessPath: string, component: string) {
   if (component === "default" && !accessPath.includes(".")) {
@@ -311,8 +312,14 @@ function exploreExports(
         } catch (e) {
           continue;
         }
-        if (propValue instanceof Promise) {
-          propValue.catch(() => {});
+        if (types.isPromise(propValue)) {
+          // not through the promise's own properties, which the package may have
+          // replaced, and for a promise of any realm
+          try {
+            Promise.prototype.then.call(propValue, undefined, () => {});
+          } catch (e) {
+            // a rejection that cannot be observed is left to the runtime
+          }
         }
         explore(extend(accessPath, prop), propValue);
       }

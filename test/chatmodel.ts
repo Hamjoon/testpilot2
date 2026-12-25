@@ -107,6 +107,38 @@ describe("test ChatModel", () => {
     }
   });
 
+  it("should report a reply without any choice as a request that failed", async () => {
+    const warn = console.warn;
+    const warnings: string[] = [];
+    console.warn = (message: string) => warnings.push(message);
+    try {
+      reply("test 1", { choices: [] }, "test 1");
+      expect(await model(3).completions("prompt", 0)).to.deep.equal(
+        new Set(["test 1"])
+      );
+      // the second request failed; the third one succeeded with an answer seen before
+      expect(warnings).to.deep.equal([
+        "Failed to get completions: Response has an empty list of choices",
+      ]);
+
+      warnings.length = 0;
+      reply({ choices: [] }, { choices: [] });
+      expect(await model(2).completions("prompt", 0)).to.deep.equal(new Set());
+      expect(warnings.length).to.equal(2);
+
+      // a null completion is an answer: no warning
+      warnings.length = 0;
+      reply({ choices: [{ message: { content: null } }] });
+      expect(await model(1).completions("prompt", 0)).to.deep.equal(
+        new Set([""])
+      );
+      expect(warnings).to.deep.equal([]);
+    } finally {
+      console.warn = warn;
+    }
+    expect(requests.length).to.equal(1);
+  });
+
   it("should still take a null completion as an empty one", async () => {
     reply("test 1", { choices: [{ message: { content: null } }] });
     expect(await model(2).completions("prompt", 0)).to.deep.equal(

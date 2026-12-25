@@ -1,0 +1,42 @@
+name: Eli review request notification
+
+"on":
+  pull_request_target:
+    branches: [tool/testpilot2-runtime]
+    types: [review_requested]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  notify:
+    if: >-
+      github.event_name == 'pull_request_target' &&
+      github.event.action == 'review_requested' &&
+      github.run_attempt == 1 &&
+      github.repository == 'Hamjoon/testpilot2' &&
+      github.event.repository.full_name == 'Hamjoon/testpilot2' &&
+      github.actor == 'Hamjoon' &&
+      github.event.sender.login == 'Hamjoon' &&
+      github.event.requested_reviewer.login == 'agent-eli' &&
+      github.event.requested_team == null &&
+      github.event.pull_request.base.repo.full_name == 'Hamjoon/testpilot2' &&
+      github.event.pull_request.base.ref == 'tool/testpilot2-runtime' &&
+      github.event.pull_request.state == 'open' &&
+      github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Read isolated helper from trusted base commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: /.github/scripts/review_request_discord.py
+      - name: Verify live request and notify Discord
+        run: python3 -I .github/scripts/review_request_discord.py
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ELI_REVIEW_DISCORD_WEBHOOK_URL: ${{ secrets.ELI_REVIEW_DISCORD_WEBHOOK_URL }}

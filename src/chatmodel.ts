@@ -36,7 +36,8 @@ export class ChatModel implements ICompletionModel {
     private readonly model: string,
     private readonly nrAttempts: number,
     private readonly rateLimiter: IRateLimiter,
-    private readonly instanceOptions: PostOptions = {}
+    private readonly instanceOptions: PostOptions = {},
+    private readonly nrCompletions: number = 1
   ) {
     this.apiEndpoint = getEnv("TESTPILOT_LLM_API_ENDPOINT");
     this.authHeaders = getEnv("TESTPILOT_LLM_AUTH_HEADERS");
@@ -133,7 +134,10 @@ export class ChatModel implements ICompletionModel {
   }
 
   /**
-   * Get completions from the LLM; issue a warning if it did not produce any
+   * Get completions from the LLM; issue a warning for a request that did not produce any
+   *
+   * A chat request brings back one completion, so the number of completions asked for
+   * is the number of requests sent, one after the other.
    *
    * @param prompt the prompt to use
    */
@@ -141,15 +145,16 @@ export class ChatModel implements ICompletionModel {
     prompt: string,
     temperature: number
   ): Promise<Set<string>> {
-    try {
-      let result = new Set<string>();
-      for (const completion of await this.query(prompt, { temperature })) {
-        result.add(completion);
+    let result = new Set<string>();
+    for (let i = 0; i < this.nrCompletions; i++) {
+      try {
+        for (const completion of await this.query(prompt, { temperature })) {
+          result.add(completion);
+        }
+      } catch (err: any) {
+        console.warn(`Failed to get completions: ${err.message}`);
       }
-      return result;
-    } catch (err: any) {
-      console.warn(`Failed to get completions: ${err.message}`);
-      return new Set<string>();
     }
+    return result;
   }
 }

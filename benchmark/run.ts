@@ -202,9 +202,13 @@ if (require.main === module) {
         rateLimiter = new NoRateLimiter();
       }
 
-      model = new ChatModel(argv.model, argv.nrAttempts, rateLimiter, {
-        max_tokens: argv.maxTokens,
-      });
+      model = new ChatModel(
+        argv.model,
+        argv.nrAttempts,
+        rateLimiter,
+        { max_tokens: argv.maxTokens },
+        argv.numCompletions
+      );
     } else {
       model = MockCompletionModel.fromFile(
         argv.responses,

@@ -302,7 +302,19 @@ function exploreExports(
           continue;
         }
 
-        explore(extend(accessPath, prop), value[prop]);
+        // reading a property can run a getter: one that throws (an accessor of a
+        // prototype read without an instance, say) has no value to explore, and a
+        // promise it returns may be rejected, which must not end the exploration
+        let propValue: any;
+        try {
+          propValue = value[prop];
+        } catch (e) {
+          continue;
+        }
+        if (propValue instanceof Promise) {
+          propValue.catch(() => {});
+        }
+        explore(extend(accessPath, prop), propValue);
       }
     }
   }

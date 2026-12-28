@@ -70,11 +70,10 @@ export function parseRequestOptions(
   let options: unknown;
   try {
     options = JSON.parse(value);
-  } catch (e) {
+  } catch {
+    // the text of the parser's error can quote the value, which is not ours to print
     throw new Error(
-      `Invalid TESTPILOT_LLM_REQUEST_OPTIONS: not JSON (${
-        (e as Error).message
-      })`
+      'Invalid TESTPILOT_LLM_REQUEST_OPTIONS: not JSON; expected a JSON object such as {"provider": {"quantizations": ["fp8"]}}'
     );
   }
   if (
@@ -138,8 +137,9 @@ export class ChatModel implements ICompletionModel {
       } attempts and ${this.rateLimiter.getDescription()}`
     );
     if (Object.keys(this.requestOptions).length > 0) {
+      // not their values: they are for the API, not for a log
       console.log(
-        `Sending with every request: ${JSON.stringify(this.requestOptions)}`
+        "Sending the fields of TESTPILOT_LLM_REQUEST_OPTIONS with every request"
       );
     }
   }

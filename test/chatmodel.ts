@@ -193,6 +193,23 @@ describe("test ChatModel", () => {
     } finally {
       delete process.env.TESTPILOT_LLM_REQUEST_OPTIONS;
     }
+    // the log says that there are further fields, and not what is in them
+    const log = console.log;
+    const lines: string[] = [];
+    try {
+      console.log = (...args: unknown[]) => {
+        lines.push(args.join(" "));
+      };
+      process.env.TESTPILOT_LLM_REQUEST_OPTIONS = JSON.stringify({
+        metadata: { "dummy-key": "dummy-value" },
+      });
+      model();
+    } finally {
+      console.log = log;
+      delete process.env.TESTPILOT_LLM_REQUEST_OPTIONS;
+    }
+    expect(lines.join("\n")).to.contain("TESTPILOT_LLM_REQUEST_OPTIONS");
+    expect(lines.join("\n")).not.to.contain("dummy");
     // without the variable a request is what it was
     reply("test 1");
     await model().completions("prompt", 0);
@@ -218,6 +235,21 @@ describe("test ChatModel", () => {
       expect(() => parseRequestOptions(JSON.stringify({ [name]: 1 }))).to.throw(
         `${name} cannot be set there`
       );
+    }
+    // an error does not repeat the value, which can be private
+    for (const invalid of [
+      "dummy-not-json",
+      '{"dummy-key": "dummy-value"',
+      '["dummy-item"]',
+    ]) {
+      let message = "";
+      try {
+        parseRequestOptions(invalid);
+      } catch (e) {
+        message = (e as Error).message;
+      }
+      expect(message).to.contain("Invalid TESTPILOT_LLM_REQUEST_OPTIONS");
+      expect(message).not.to.contain("dummy");
     }
     // an invalid value stops the model before any request
     try {

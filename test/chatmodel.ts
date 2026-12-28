@@ -8,12 +8,18 @@ import {
   ChatModel,
   checkNrCompletions,
   MAX_COMPLETIONS,
+  parseRequestOptions,
+  RESERVED_REQUEST_OPTIONS,
 } from "../src/chatmodel";
 import { NoRateLimiter } from "../src/promise-utils";
 
 describe("test ChatModel", () => {
   const post = axios.post;
-  const names = ["TESTPILOT_LLM_API_ENDPOINT", "TESTPILOT_LLM_AUTH_HEADERS"];
+  const names = [
+    "TESTPILOT_LLM_API_ENDPOINT",
+    "TESTPILOT_LLM_AUTH_HEADERS",
+    "TESTPILOT_LLM_REQUEST_OPTIONS",
+  ];
   const saved = names.map((name) => process.env[name]);
   let requests: any[];
 
@@ -50,6 +56,7 @@ describe("test ChatModel", () => {
   before(() => {
     process.env.TESTPILOT_LLM_API_ENDPOINT = "http://localhost/none";
     process.env.TESTPILOT_LLM_AUTH_HEADERS = "{}";
+    delete process.env.TESTPILOT_LLM_REQUEST_OPTIONS;
   });
 
   after(() => {
@@ -158,6 +165,67 @@ describe("test ChatModel", () => {
       new Set(["test 1", "test 2"])
     );
     expect(requests.length).to.equal(3);
+  });
+
+  it("should send the fields of TESTPILOT_LLM_REQUEST_OPTIONS with every request", async () => {
+    const fields = {
+      provider: { quantizations: ["fp8"] },
+      reasoning: { effort: "high" },
+    };
+    try {
+      process.env.TESTPILOT_LLM_REQUEST_OPTIONS = JSON.stringify(fields);
+      reply("test 1", "test 2");
+      await model(2).completions("prompt", 0);
+      expect(requests.length).to.equal(2);
+      for (const request of requests) {
+        expect(request).to.deep.equal({
+          model: "m",
+          messages: [
+            { role: "system", content: "You are a programming assistant." },
+            { role: "user", content: "prompt" },
+          ],
+          max_tokens: 1000,
+          temperature: 0,
+          top_p: 1,
+          ...fields,
+        });
+      }
+    } finally {
+      delete process.env.TESTPILOT_LLM_REQUEST_OPTIONS;
+    }
+    // without the variable a request is what it was
+    reply("test 1");
+    await model().completions("prompt", 0);
+    expect(Object.keys(requests[0]).sort()).to.deep.equal([
+      "max_tokens",
+      "messages",
+      "model",
+      "temperature",
+      "top_p",
+    ]);
+  });
+
+  it("should refuse request options that are not an object or that TestPilot sets itself", () => {
+    expect(parseRequestOptions(undefined)).to.deep.equal({});
+    expect(parseRequestOptions("  ")).to.deep.equal({});
+    expect(parseRequestOptions('{"seed": 1}')).to.deep.equal({ seed: 1 });
+    for (const invalid of ["{", "[]", "null", '"fp8"', "7"]) {
+      expect(() => parseRequestOptions(invalid), invalid).to.throw(
+        "Invalid TESTPILOT_LLM_REQUEST_OPTIONS"
+      );
+    }
+    for (const name of RESERVED_REQUEST_OPTIONS) {
+      expect(() => parseRequestOptions(JSON.stringify({ [name]: 1 }))).to.throw(
+        `${name} cannot be set there`
+      );
+    }
+    // an invalid value stops the model before any request
+    try {
+      process.env.TESTPILOT_LLM_REQUEST_OPTIONS = '{"temperature": 1}';
+      expect(() => model()).to.throw("temperature cannot be set there");
+    } finally {
+      delete process.env.TESTPILOT_LLM_REQUEST_OPTIONS;
+    }
   });
 
   it("should accept only a whole number of completions within the bound", () => {

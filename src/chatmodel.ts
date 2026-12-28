@@ -40,6 +40,67 @@ export function checkNrCompletions(value: unknown): number {
   return value;
 }
 
+/** The request fields TestPilot sets itself. */
+export const RESERVED_REQUEST_OPTIONS = [
+  "model",
+  "messages",
+  "max_tokens",
+  "temperature",
+  "top_p",
+];
+
+/**
+ * Read further fields for the body of every request from the value of the
+ * TESTPILOT_LLM_REQUEST_OPTIONS environment variable: a JSON object such as
+ * `{"provider": {"quantizations": ["fp8"]}}`, sent as it is. This is how to set
+ * what the API otherwise decides by itself, for example the provider that serves
+ * the model or the reasoning effort.
+ *
+ * @param value the value of the variable; unset or empty means no further fields
+ * @returns the fields to add to a request
+ * @throws an error if the value is not a JSON object, or names a field that
+ *         TestPilot sets itself (RESERVED_REQUEST_OPTIONS)
+ */
+export function parseRequestOptions(
+  value: string | undefined
+): Record<string, unknown> {
+  if (value === undefined || value.trim() === "") {
+    return {};
+  }
+  let options: unknown;
+  try {
+    options = JSON.parse(value);
+  } catch (e) {
+    throw new Error(
+      `Invalid TESTPILOT_LLM_REQUEST_OPTIONS: not JSON (${
+        (e as Error).message
+      })`
+    );
+  }
+  if (
+    options === null ||
+    typeof options !== "object" ||
+    Array.isArray(options)
+  ) {
+    throw new Error(
+      "Invalid TESTPILOT_LLM_REQUEST_OPTIONS: expected a JSON object"
+    );
+  }
+  const reserved = Object.keys(options as object).filter((name) =>
+    RESERVED_REQUEST_OPTIONS.includes(name)
+  );
+  if (reserved.length > 0) {
+    throw new Error(
+      `Invalid TESTPILOT_LLM_REQUEST_OPTIONS: ${reserved.join(
+        ", "
+      )} cannot be set there (TestPilot sets ${RESERVED_REQUEST_OPTIONS.join(
+        ", "
+      )} itself)`
+    );
+  }
+  return options as Record<string, unknown>;
+}
+
 function getEnv(name: string): string {
   const value = process.env[name];
   if (!value) {
@@ -55,6 +116,7 @@ function getEnv(name: string): string {
 export class ChatModel implements ICompletionModel {
   private readonly apiEndpoint: string;
   private readonly authHeaders: string;
+  private readonly requestOptions: Record<string, unknown>;
 
   constructor(
     private readonly model: string,
@@ -66,12 +128,20 @@ export class ChatModel implements ICompletionModel {
     checkNrCompletions(nrCompletions);
     this.apiEndpoint = getEnv("TESTPILOT_LLM_API_ENDPOINT");
     this.authHeaders = getEnv("TESTPILOT_LLM_AUTH_HEADERS");
+    this.requestOptions = parseRequestOptions(
+      process.env.TESTPILOT_LLM_REQUEST_OPTIONS
+    );
 
     console.log(
       `Using ${this.model} at ${this.apiEndpoint} with ${
         this.nrAttempts
       } attempts and ${this.rateLimiter.getDescription()}`
     );
+    if (Object.keys(this.requestOptions).length > 0) {
+      console.log(
+        `Sending with every request: ${JSON.stringify(this.requestOptions)}`
+      );
+    }
   }
 
   /**
@@ -113,6 +183,8 @@ export class ChatModel implements ICompletionModel {
         },
       ],
       ...options,
+      // further fields from TESTPILOT_LLM_REQUEST_OPTIONS; none of them is one of the above
+      ...this.requestOptions,
     };
 
     const res = await retry(

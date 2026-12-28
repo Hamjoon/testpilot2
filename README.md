@@ -32,6 +32,14 @@ Typical values for these variables might be:
 - `TESTPILOT_LLM_API_ENDPOINT='https://api.perplexity.ai/chat/completions'`
 - `TESTPILOT_LLM_AUTH_HEADERS='{"Authorization": "Bearer <your API key>" }'`
 
+To send further fields in the body of every request, set
+`TESTPILOT_LLM_REQUEST_OPTIONS` to a JSON object. It is sent as it is, so its
+fields are those of the API you use: with an API that routes a model to several
+providers, for example, `TESTPILOT_LLM_REQUEST_OPTIONS='{"provider": {"quantizations": ["fp8"]}}'`
+may restrict the providers. The fields TestPilot sets itself (`model`,
+`messages`, `max_tokens`, `temperature`, `top_p`) cannot be given there. Without
+the variable, requests carry only those fields.
+
 Note, however, that you can run TestPilot 2 in reproduction mode without access to
 the LLM API where model responses are taken from the output of a previous run;
 see below for details.

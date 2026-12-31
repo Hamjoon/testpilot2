@@ -35,26 +35,22 @@ export class MochaValidator extends TestValidator {
   constructor(private packageName: string, private packagePath: string) {
     super();
     this.testDir = fs.mkdtempSync(path.join(packagePath, "test-"));
-    this.keepTestsCommonJS();
   }
 
   /**
-   * Generated tests are CommonJS, but they are run from a folder inside the
-   * package, where a package with `"type": "module"` makes every `.js` file an
-   * ES module: `require` is not defined there and each test would fail,
-   * whatever it says. Such a package gets a `package.json` for that folder.
+   * The file name for a generated test. Generated tests are CommonJS, but they
+   * are run from a folder inside the package, where a package with
+   * `"type": "module"` makes every `.js` file an ES module: `require` is not
+   * defined there and each test would fail, whatever it says. A `.cjs` file is
+   * CommonJS in any package, and stays in the scope of the package, so that a
+   * test can also load the package by its own name.
    */
-  private keepTestsCommonJS() {
+  private fileNameFor(testName: string): string {
     const manifest = path.join(this.packagePath, "package.json");
-    if (
+    const isESModule =
       fs.existsSync(manifest) &&
-      JSON.parse(fs.readFileSync(manifest, "utf8")).type === "module"
-    ) {
-      fs.writeFileSync(
-        path.join(this.testDir, "package.json"),
-        JSON.stringify({ type: "commonjs" })
-      );
-    }
+      JSON.parse(fs.readFileSync(manifest, "utf8")).type === "module";
+    return isESModule ? testName.replace(/\.js$/, ".cjs") : testName;
   }
 
   private scrubTestDirFromError(error: ITestFailureInfo): ITestFailureInfo {
@@ -77,7 +73,7 @@ export class MochaValidator extends TestValidator {
       `require\\('${this.packageName}'\\)`,
       "g"
     );
-    let testFile = path.join(this.testDir, testName);
+    let testFile = path.join(this.testDir, this.fileNameFor(testName));
     if (fs.existsSync(testFile)) {
       throw new Error(`Test file ${testFile} already exists`);
     }

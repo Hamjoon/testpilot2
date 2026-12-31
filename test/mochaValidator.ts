@@ -18,17 +18,26 @@ describe("test MochaValidator", function () {
     fs.rmSync(packagePath, { recursive: true, force: true });
   });
 
-  function validate(manifest: object, source: string, expected: number) {
+  function validate(
+    manifest: object,
+    source: string,
+    expected: number,
+    load = "require('answer')"
+  ) {
     fs.writeFileSync(
       path.join(packagePath, "package.json"),
       JSON.stringify({ name: "answer", main: "./index.js", ...manifest })
     );
     fs.writeFileSync(path.join(packagePath, "index.js"), source);
+    fs.writeFileSync(
+      path.join(packagePath, "index.cjs"),
+      "exports.value = 42;"
+    );
     return new MochaValidator("answer", packagePath).validateTest(
       "test_0.js",
       dedent`
         let assert = require('assert');
-        let answer = require('answer');
+        let answer = ${load};
         describe('answer', function() {
           it('is a number', function(done) {
             assert.strictEqual(answer.value, ${expected});
@@ -56,6 +65,20 @@ describe("test MochaValidator", function () {
     } else {
       expect(JSON.stringify(passing)).to.not.contain("require is not defined");
     }
+  });
+
+  it("should let a test of an ES module package load it by its own name", () => {
+    // double quotes: the validator rewrites the single-quoted form only
+    const outcome = validate(
+      {
+        type: "module",
+        exports: { ".": { require: "./index.cjs", default: "./index.js" } },
+      },
+      "export const value = 42;",
+      42,
+      'require("answer")'
+    );
+    expect(outcome.status).to.equal("PASSED");
   });
 
   it("should report why a test of an ES module package fails", () => {

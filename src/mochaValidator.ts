@@ -35,6 +35,26 @@ export class MochaValidator extends TestValidator {
   constructor(private packageName: string, private packagePath: string) {
     super();
     this.testDir = fs.mkdtempSync(path.join(packagePath, "test-"));
+    this.keepTestsCommonJS();
+  }
+
+  /**
+   * Generated tests are CommonJS, but they are run from a folder inside the
+   * package, where a package with `"type": "module"` makes every `.js` file an
+   * ES module: `require` is not defined there and each test would fail,
+   * whatever it says. Such a package gets a `package.json` for that folder.
+   */
+  private keepTestsCommonJS() {
+    const manifest = path.join(this.packagePath, "package.json");
+    if (
+      fs.existsSync(manifest) &&
+      JSON.parse(fs.readFileSync(manifest, "utf8")).type === "module"
+    ) {
+      fs.writeFileSync(
+        path.join(this.testDir, "package.json"),
+        JSON.stringify({ type: "commonjs" })
+      );
+    }
   }
 
   private scrubTestDirFromError(error: ITestFailureInfo): ITestFailureInfo {
